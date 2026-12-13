@@ -27,7 +27,7 @@ def _sqrtm_inv(a: np.ndarray, floor: float = 1e-12) -> np.ndarray:
 
 
 def _as_covariance(
-    sources: Sequence[np.ndarray], ridge: float
+    sources: Sequence[np.ndarray], ridge: float, *, unique: bool = False
 ) -> tuple[np.ndarray, list[slice]]:
     if len(sources) < 2:
         raise ValueError("At least two sources are required.")
@@ -48,6 +48,13 @@ def _as_covariance(
         raise ValueError(
             "Sources must have equal sample counts of at least three."
         )
+    if unique:
+        # A duplicate denotes the same observation, including its ridge noise.
+        distinct = []
+        for matrix in matrices:
+            if not any(np.array_equal(matrix, other) for other in distinct):
+                distinct.append(matrix)
+        matrices = distinct
     dims = [x.shape[1] for x in matrices]
     endpoints = np.cumsum([0] + dims)
     slices = [
@@ -155,7 +162,7 @@ def delay_embed_sources(
 def gaussian_vector_hci(
     sources: Sequence[np.ndarray], *, ridge: float = 1e-9,
     embedding_dim: int | None = None, embedding_lag: int = 1,
-    normalize: bool = False,
+    normalize: bool = False, method: str = "pa",
 ) -> tuple[float, float]:
     """Return (R2, Rn) using the empirical Gaussian covariance, in bits.
 
@@ -163,6 +170,10 @@ def gaussian_vector_hci(
     different dimensions. For n>=3, optimize Gaussian bottleneck stages over
     every reference index and ordering; at n=2 return R2 as Rn.
 
+    method: "pa" (default) for penalty-free partially anchored matching,
+        or "original" for the previous Gaussian bottleneck. For four or
+        more distinct vector sources PA searches a restricted family of
+        Gaussian channels. See README for the numerical limitations.
     embedding_dim: any positive integer d, or None for pre-formed vectors.
     embedding_lag: positive integer spacing between time samples (default 1).
     normalize: if True divide both returned quantities by common vector
@@ -191,6 +202,14 @@ def gaussian_vector_hci(
         divisor = dimensions[0]
     else:
         divisor = 1
+    if method == "pa":
+        from _gaussian_pa import partially_anchored
+
+        cov, indices = _as_covariance(sources, ridge, unique=True)
+        r2, rn = partially_anchored(cov, indices)
+        return r2 / divisor, rn / divisor
+    if method != "original":
+        raise ValueError("method must be 'pa' or 'original'")
     cov, indices = _as_covariance(sources, ridge)
     n = len(indices)
     r2 = min(

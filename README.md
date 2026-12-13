@@ -200,64 +200,96 @@ The search also stops when `max_itr` is reached, even if the specified tolerance
 Increasing the number of repetitions or iterations does not necessarily guarantee more accurate HCI estimates. The results also depend on the accuracy of the underlying mutual information estimator and the available sample size.
 
 
-## Covariance-based Gaussian vector HCI (optional estimator)
+## Covariance-based Gaussian vector HCI
 
-The new `gaussian_vector_hci.py` module provides a **Gaussian-family,
-covariance-based approximation** to higher-order common information. It accepts
-both scalar and vector-valued sources, including sources of unequal dimensions,
-and needs only NumPy (no IDTxl, JIDT or Java). It does not replace
-`hci_v3.py`, which continues to use kNN-estimated mutual information.
+**The Gaussian estimator now defaults to the penalty-free partially anchored
+(PA) formulation.** Existing calls still return the minimum pairwise MI
+`R2` and the higher-order value `Rn`, in bits. To reproduce earlier analyses
+set `method="original"`. Keep both `gaussian_vector_hci.py` and
+`_gaussian_pa.py` together. Only NumPy is required. The kNN estimator
+`hci_v3.py` and its example are unchanged.
 
 ```python
 import numpy as np
 from gaussian_vector_hci import gaussian_vector_hci
 
-# Each source has the same N samples but can have a different vector dimension.
 rng = np.random.default_rng(42)
 x1 = rng.normal(size=(5000, 3))
 x2 = x1 + rng.normal(size=(5000, 3))
 x3 = x1[:, :2] + rng.normal(size=(5000, 2))
-
-r2, r3 = gaussian_vector_hci([x1, x2, x3])
-print(f"R2={r2:.4f} bits, Gaussian-surrogate R3={r3:.4f} bits")
+sources = [x1, x2, x3]
+r2, r3 = gaussian_vector_hci(sources, method="pa")
+_, previous = gaussian_vector_hci(sources, method="original")
+print(f"R2={r2:.4f}, PA R3={r3:.4f}, original R3={previous:.4f} bits")
 ```
 
-The estimator forms the empirical joint covariance, calculates Gaussian mutual
-information from squared canonical correlations, and solves each Gaussian
-information-bottleneck stage with independent Gaussian noise in canonical
-modes. It evaluates all reference variables and orderings; for `n=3` there
-is one bottleneck stage, and for `n=2` the returned `Rn` equals `R2`.
-Outputs are **total bits**, not bits per vector component. The default
-`ridge=1e-9` adds relative diagonal regularization; sufficient sample size
-and a positive definite covariance are required.
+Sources can have unequal dimensions but must share the same sample rows.
+The default relative diagonal ridge is `1e-9`. PA treats exactly repeated
+sample matrices as one observation before regularization, so independent
+ridge noise cannot turn copies into distinct observations. All-identical
+nonconstant continuous Gaussian inputs have infinite self-information.
+Near copies remain distinct. The regularized covariance of the distinct
+sources must be positive definite. Non-Gaussian data produce a Gaussian
+covariance surrogate. Report the method, ridge, embedding and normalization
+when comparing results.
 
-**Model assumption and interpretation:** You can call this estimator on
-*arbitrary data*, including non-Gaussian data. In that case its output is
-the HCI computed from the **Gaussian surrogate with the same covariance**,
-not a distribution-free HCI estimate. The information-bottleneck solution
-is optimized within the Gaussian family, and is **not guaranteed to be
-optimal for the true non-Gaussian joint distribution**. Matching covariances
-do not imply matching mutual information or HCI. The estimate should not
-be interpreted as a rigorous bound on non-Gaussian HCI. Observations are
-treated as i.i.d. samples for covariance estimation; temporal delays,
-frequency bands or windowing should be handled before calling it.
+### What the PA estimator computes
 
-For three equicorrelated scalar Gaussians with pairwise correlation `rho`,
-the theoretical result is `R3 = -0.5*log2(1-rho**4)` bits.
-For `d` independent copies, `R3(d) = d*R3(1)`; this scaling need not
-hold for correlated vector components. A scalar Gaussian Markov chain
-with successive correlations `rho` has
-`R3 = -0.5*log2(1-rho**6)` bits.
+For each reference, the preferred target is called A and its match B.
+The posterior observation V is a fresh draw of the **original reference**
+given B. The code integrates over this draw analytically. Each transition
+from T to S requires `I(S; A,V) <= I(T; A)`. An optimal Gaussian witness
+from the reference's sufficient subspace for A places simultaneous upper
+bounds on the information S retains about A, B and their joint observation.
+The same terminal channel must be attainable for every introduction order.
+We maximize over preferences and minimize over references.
 
-Run the dedicated tests with:
-`python -m unittest discover -s tests -p 'test_gaussian_vector_hci.py' -v`.
+- **Two sources** return their Gaussian MI twice.
+- **Scalar sources** use the Gaussian chain formula. Preferring the stronger
+  absolute correlation optimizes each orientation. A subset recursion checks
+  the worst introduction order. For n equicorrelated sources with positive
+  correlation rho, `w2 = (1-rho**4)/(1+rho**2-2*rho**3)` and
+  `Rn = -0.5*log2(1-rho**2*w2**(n-2))`. At rho=0.8 this gives 0.685548
+  bits for three sources and 0.639485 for four. A scalar Gaussian Markov
+  chain gives the endpoint MI.
+- **Three sources with vector inputs** use a numerical matrix optimization
+  for both target orientations of every reference. A RuntimeWarning reports
+  failure to reach the witness tolerance. Check convergence before using
+  the result.
+- **Four or more distinct sources including vectors** use a restricted
+  Gaussian approximation. In each trial, all channels after the initial
+  reference have a common matrix shape G scaled by a nonincreasing factor.
+  We try the identity and each normalized witness matrix, enforce all three
+  profile bounds, and maximize over preference rankings. This can miss
+  better channels with changing eigendirections. Full vector optimality,
+  general near-copy continuity and monotonicity of this numerical search
+  are unproved. Prefer small source counts. The inner dynamic program
+  costs exponential time in source count and the vector case also searches
+  factorially many preference orders.
 
-The Gaussian method uses sample covariance and can therefore have estimation
-error even under exact Gaussianity. On non-Gaussian sources, comparisons
-against the original kNN HCI are comparisons between different statistical
-models/estimation procedures, not interchangeable estimators of a known
-common population quantity.
+### Vector witness calculation
 
+Whiten each source separately. For a representation S of the whitened
+reference X, write `G = I - Cov(X | S)`. For any Gaussian observation Y
+conditionally independent of S given X, take `K = Cov(E[X | Y])`.
+Twice the MI in nats is `-log det(I - G K)`. The code uses the full
+cross-covariances, including the correlation between A and V.
+
+On the range of the target regression Gram A, let O be the regression
+Gram for the joint observation of the target and V, restricted to that
+same subspace. Set `H = A (I-A)^(-1)` and
+`J = (I-A)^(-1/2) (O-A) (I-A)^(-1/2)`. Change variables by setting
+`(I - sqrt(A) G sqrt(A))^(-1) - I = sqrt(H) Z sqrt(H)`.
+This maps the matrix interval from zero to identity onto itself.
+The target relevance becomes `f = log det(I + H Z)` and the joint cost
+is `f - log det(I - J Z)`. With budget `B = -log det(I-A)`, the solver
+maximizes the smaller of f and `B + log det(I - J Z)`. Both are concave.
+The optimum lies at equal values since scaling toward zero or moving
+toward identity reaches equality without lowering the smaller value.
+The projected solver checks a supporting-plane upper bound. These formulas
+use twice the information in nats internally and return bits publicly.
+
+Run the suite with `python -m unittest discover -s tests -v`.
 
 ### Delay embedding and optional normalization
 

@@ -17,7 +17,7 @@ class TestGaussianVectorHCI(unittest.TestCase):
                 np.zeros(3), covariance, size=(30000, dimension)
             )
             sources = [data[:, :, j] for j in range(3)]
-            r2, r3 = gaussian_vector_hci(sources)
+            r2, r3 = gaussian_vector_hci(sources, method="original")
             theory = -dimension * 0.5 * np.log2(1 - rho ** 4)
             self.assertAlmostEqual(r3, theory, delta=0.025)
             self.assertGreaterEqual(r2 + 1e-10, r3)
@@ -33,7 +33,7 @@ class TestGaussianVectorHCI(unittest.TestCase):
         data = rng.multivariate_normal(
             np.zeros(3), covariance, 50000
         )
-        _, r3 = gaussian_vector_hci([data[:, i] for i in range(3)])
+        _, r3 = gaussian_vector_hci([data[:, i] for i in range(3)], method="original")
         theory = -0.5 * np.log2(1 - rho ** 6)
         self.assertAlmostEqual(r3, theory, delta=0.018)
 
