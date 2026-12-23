@@ -1,11 +1,16 @@
 """Regression cases for partially anchored Gaussian information matching."""
 from itertools import permutations
 import unittest
+from functools import partial
 
 import numpy as np
 
 from gaussian_vector_hci import compute_gaussian_vector_hci, gaussian_vector_hci
 from _gaussian_pa import _witness
+
+# Pin the legacy method independently of the public default.
+gaussian_vector_hci = partial(gaussian_vector_hci, method="pa")
+compute_gaussian_vector_hci = partial(compute_gaussian_vector_hci, method="pa")
 
 
 def samples(cov, dims):

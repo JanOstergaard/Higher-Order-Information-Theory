@@ -202,36 +202,64 @@ Increasing the number of repetitions or iterations does not necessarily guarante
 
 ## Covariance-based Gaussian vector HCI
 
-**The Gaussian estimator now defaults to the penalty-free partially anchored
-(PA) formulation.** Existing calls still return the minimum pairwise MI
-`R2` and the higher-order value `Rn`, in bits. To reproduce earlier analyses
-set `method="original"`. Keep both `gaussian_vector_hci.py` and
-`_gaussian_pa.py` together. Only NumPy is required. The kNN estimator
-`hci_v3.py` and its example are unchanged.
+The function returns `(R2, Rn)` in bits. R2 is the minimum pairwise
+Gaussian mutual information. **The scalar default changed from PA to
+ISIT 2027.** For reproducibility, select the method explicitly.
+
+| Method | Scalar sources | Vector or mixed sources |
+| --- | --- | --- |
+| `auto` (default) | ISIT 2027 | PA (previous default) |
+| `isit2027` | Revised HCI Rs, Theorem 2 | Raises ValueError |
+| `path` | Same as ISIT 2027 | Gaussian R_path, an upper bound on Rs |
+| `pa` | Previous partially anchored estimator | Previous partially anchored estimator |
+| `original` | Original sequential bottleneck | Original sequential bottleneck |
+
+The choice is made **after** embedding. A single column per source
+(including `embedding_dim=1`) is scalar. For larger embeddings, request
+`method="path"` explicitly to compute vector path information. Keep
+`gaussian_vector_hci.py`, `_gaussian_path.py` and `_gaussian_pa.py` together.
+Only NumPy is required. The kNN estimator in `hci_v3.py` is unchanged.
+
+### Successive stochastic reconstruction paths (ISIT 2027)
+
+For each reference and ordering, consider every nonempty subsequence of
+the remaining sources in that order. For scalar sources, multiply absolute
+successive correlations along the path from the reference. Minimize this
+product over paths, maximize over orderings, then minimize over references
+to obtain `rho_star`. Theorem 2 gives
+`Rs = R_delta = R_path = -0.5*log2(1-rho_star**2)`.
+For equicorrelation rho, `rho_star = abs(rho)**(n-1)`.
 
 ```python
 import numpy as np
 from gaussian_vector_hci import gaussian_vector_hci
 
-rng = np.random.default_rng(42)
-x1 = rng.normal(size=(5000, 3))
-x2 = x1 + rng.normal(size=(5000, 3))
-x3 = x1[:, :2] + rng.normal(size=(5000, 2))
-sources = [x1, x2, x3]
-r2, r3 = gaussian_vector_hci(sources, method="pa")
-_, previous = gaussian_vector_hci(sources, method="original")
-print(f"R2={r2:.4f}, PA R3={r3:.4f}, original R3={previous:.4f} bits")
+# Centered data with exactly the correlation matrix of Model 1, n=4.
+L = np.linalg.cholesky((np.eye(4) + 1) / 2)
+sources = np.vstack([L.T, -L.T]).T
+for method in ("isit2027", "pa", "original"):
+    r2, rn = gaussian_vector_hci(sources, method=method, ridge=0)
+    print(method, round(r2, 6), round(rn, 6))
+# isit2027 0.207519 0.01136
+# pa       0.207519 0.178974
+# original 0.207519 0.002823
 ```
 
-Sources can have unequal dimensions but must share the same sample rows.
-The default relative diagonal ridge is `1e-9`. PA treats exactly repeated
-sample matrices as one observation before regularization, so independent
-ridge noise cannot turn copies into distinct observations. All-identical
-nonconstant continuous Gaussian inputs have infinite self-information.
-Near copies remain distinct. The regularized covariance of the distinct
-sources must be positive definite. Non-Gaussian data produce a Gaussian
-covariance surrogate. Report the method, ridge, embedding and normalization
-when comparing results.
+For vectors, multiply whitened cross-covariance matrices along each
+path and compute MI from the singular values of the product. Different
+paths can preserve different directions, so the scalar equality with Rs
+does not generally follow. The search prunes orderings using upper bounds.
+Worst-case time grows factorially with source count, and vector paths
+also enumerate subsequences. Use small source groups.
+
+Sources may have unequal dimensions but must share sample rows. The
+default relative diagonal ridge is `1e-9`. PA and path methods collapse
+identical sample matrices before regularization. All-identical nonconstant
+Gaussian observations give infinite self-information. Near copies remain
+distinct. Path methods require positive variances and invertible individual
+source covariance blocks. PA requires a positive definite joint covariance
+of the distinct sources. For non-Gaussian inputs the result is a covariance
+surrogate. Report method, ridge, embedding and normalization with results.
 
 ### What the PA estimator computes
 

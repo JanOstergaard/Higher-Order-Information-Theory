@@ -1,4 +1,4 @@
-"""Covariance-based Gaussian-family HCI approximation for vector sources.
+"""Covariance-based Gaussian HCI for scalar and vector sources.
 
 Inputs may be non-Gaussian. Only the empirical covariance is used; all mutual
 information quantities and auxiliaries are computed under a Gaussian model.
@@ -162,18 +162,19 @@ def delay_embed_sources(
 def gaussian_vector_hci(
     sources: Sequence[np.ndarray], *, ridge: float = 1e-9,
     embedding_dim: int | None = None, embedding_lag: int = 1,
-    normalize: bool = False, method: str = "pa",
+    normalize: bool = False, method: str = "auto",
 ) -> tuple[float, float]:
     """Return (R2, Rn) using the empirical Gaussian covariance, in bits.
 
     Each source has shape (samples,) or (samples, dimensions), with possibly
-    different dimensions. For n>=3, optimize Gaussian bottleneck stages over
-    every reference index and ordering; at n=2 return R2 as Rn.
+    different dimensions. Two sources return their pairwise MI twice.
 
-    method: "pa" (default) for penalty-free partially anchored matching,
-        or "original" for the previous Gaussian bottleneck. For four or
-        more distinct vector sources PA searches a restricted family of
-        Gaussian channels. See README for the numerical limitations.
+    method: "auto" selects "isit2027" for scalar sources and "pa" for
+        vectors after embedding. "isit2027" implements Theorem 2 (scalar
+        Gaussian Rs). "path" computes Gaussian R_path for either input,
+        an upper bound on Rs for vectors. "pa" selects partially anchored
+        matching, approximate for four or more distinct vector sources.
+        "original" selects the legacy sequential Gaussian bottleneck.
     embedding_dim: any positive integer d, or None for pre-formed vectors.
     embedding_lag: positive integer spacing between time samples (default 1).
     normalize: if True divide both returned quantities by common vector
@@ -202,14 +203,25 @@ def gaussian_vector_hci(
         divisor = dimensions[0]
     else:
         divisor = 1
-    if method == "pa":
-        from _gaussian_pa import partially_anchored
-
+    if method in ("auto", "isit2027", "path", "pa"):
         cov, indices = _as_covariance(sources, ridge, unique=True)
-        r2, rn = partially_anchored(cov, indices)
+        scalar = len(indices) == len(cov)
+        if method == "auto":
+            method = "isit2027" if scalar else "pa"
+        if method == "isit2027" and not scalar:
+            raise ValueError(
+                "ISIT 2027 Theorem 2 requires scalar sources. "
+                "Use method='path' for vector R_path or 'pa' for legacy PA."
+            )
+        if method == "pa":
+            from _gaussian_pa import partially_anchored
+            r2, rn = partially_anchored(cov, indices)
+        else:
+            from _gaussian_path import gaussian_path
+            r2, rn = gaussian_path(cov, indices)
         return r2 / divisor, rn / divisor
     if method != "original":
-        raise ValueError("method must be 'pa' or 'original'")
+        raise ValueError("Choose 'auto', 'isit2027', 'path', 'pa', or 'original'.")
     cov, indices = _as_covariance(sources, ridge)
     n = len(indices)
     r2 = min(
