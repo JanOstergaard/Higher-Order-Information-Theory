@@ -2,7 +2,7 @@
 
 **Version:** 1.0.1
 
-Python implementations of Higher Order Common Information, Excess Co-information, Co-information, and Synergy.
+Python implementations of Higher Order Common Information, Co-information, and Synergy.
 
 This Python version is an AI conversion (ChatGPT-6) of the original Matlab implementation made by Jan Østergaard. 
 
@@ -60,7 +60,6 @@ Run the alignment and integration tests with:
 The integration tests use a deterministic Gaussian MI stand-in to check the
 alignment plumbing without requiring IDTxl or a JVM.
 
-For the mathematical details about the HCI and ECI please refer to the technical papers. 
 If you use the toolbox in your research then please cite the following document: 
 
 J. Ostergaard, "Higher-order Common Information". Available at https://arxiv.org/abs/2406.02001.
@@ -74,10 +73,6 @@ J. Ostergaard, "Higher-order Common Information". Available at https://arxiv.org
       primaryClass={cs.IT},
       url={https://arxiv.org/abs/2406.02001}, 
 }
-
-J. Ostergaard, "Excess Co-information: A Non-Local Redundancy Measure". Submitted.
-
-
 
 ## HCI Estimation Parameters
 
