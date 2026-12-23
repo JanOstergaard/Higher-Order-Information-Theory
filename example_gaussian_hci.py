@@ -1,4 +1,4 @@
-"""Example: Gaussian HCI, CI and the paper's synergy lower bound.
+"""Example: Gaussian HCI and CI.
 
 Requirements: numpy, scipy, matplotlib, idtxl (+ Java/JIDT), and hci_v3.py.
 Run: python example_gaussian_hci.py
@@ -49,18 +49,16 @@ def zscore_columns(x):
 
 
 def gaussian_theory(rho):
-    """Return theoretical (HCI, CI, synergy lower bound), in bits.
+    """Return theoretical (HCI, CI), in bits.
 
     HCI: paper Eq. (18); CI: paper Eq. (17).
-    Synergy lower bound: Section V, page 4 of the supplied paper.
     """
     hci = -0.5 * np.log2(1.0 - rho**4)
     mi = -0.5 * np.log2(1.0 - rho**2)
     partial_corr = rho / (1.0 + rho)
     cmi = -0.5 * np.log2(1.0 - partial_corr**2)
     ci = mi - cmi
-    syn_lb = hci - ci if ci < 0.0 else 0.0
-    return hci, ci, syn_lb
+    return hci, ci
 
 
 def estimate_ci_bits(x, mi_estimator, cmi_estimator):
@@ -87,8 +85,8 @@ def main():
     estimated, theoretical = [], []
 
     print("All reported information quantities are in bits.")
-    print("rho   HCI(est) HCI(th)   CI(est)  CI(th)  SYN_LB(est) SYN_LB(th)")
-    print("-" * 69)
+    print("rho   HCI(est) HCI(th)   CI(est)  CI(th)")
+    print("-" * 41)
 
     for rho in RHO_VALUES:
         x = zscore_columns(gaussian_sources(N, rho, rng))
@@ -108,17 +106,15 @@ def main():
             raise ValueError("HCI_OUTPUT_UNIT must be 'nats' or 'bits'.")
 
         ci = estimate_ci_bits(x, mi_estimator, cmi_estimator)
-        # Section V synergy lower bound: zero for CI >= 0, HCI-CI otherwise.
-        syn_lb = hci - ci if ci < 0.0 else 0.0
-        estimated.append((hci, ci, syn_lb))
+        estimated.append((hci, ci))
         theoretical.append(gaussian_theory(rho))
-        ht, ct, st = theoretical[-1]
-        print(f"{rho:+.2f}  {hci:8.4f} {ht:7.4f}  {ci:8.4f} {ct:7.4f}  {syn_lb:11.4f} {st:10.4f}")
+        ht, ct = theoretical[-1]
+        print(f"{rho:+.2f}  {hci:8.4f} {ht:7.4f}  {ci:8.4f} {ct:7.4f}")
 
     estimated = np.asarray(estimated)
     theoretical = np.asarray(theoretical)
     fig, ax = plt.subplots(figsize=(8, 5))
-    labels = ["HCI", "CI", "Synergy lower bound"]
+    labels = ["HCI", "CI"]
     for j, label in enumerate(labels):
         line, = ax.plot(RHO_VALUES, theoretical[:, j], "-", label=f"{label} (theory)")
         ax.plot(RHO_VALUES, estimated[:, j], "o", color=line.get_color(),
@@ -131,8 +127,7 @@ def main():
     fig.savefig("gaussian_hci_example.png", dpi=180)
 
     # Save values for further analysis or plotting.
-    columns = ["rho", "hci_est", "ci_est", "syn_lb_est",
-               "hci_theory", "ci_theory", "syn_lb_theory"]
+    columns = ["rho", "hci_est", "ci_est", "hci_theory", "ci_theory"]
     with open("gaussian_hci_results.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(columns)

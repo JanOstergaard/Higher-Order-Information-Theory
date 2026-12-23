@@ -2,7 +2,7 @@
 
 **Version:** 1.0.1
 
-Python implementations of Higher Order Common Information, Co-information, and Synergy.
+Python implementations of Higher Order Common Information and Co-information.
 
 This Python version is an AI conversion (ChatGPT-6) of the original Matlab implementation made by Jan Østergaard. 
 
@@ -46,7 +46,7 @@ not by the order of the `i, j, k, l` arguments. Delays leaving no overlap raise
 requirements. Apply this separately within each trial to avoid crossing trial
 boundaries. Different delays can give different sample counts in a lag sweep.
 
-For consistent alignment of externally computed CI or synergy, use
+For consistent alignment of externally computed CI, use
 `aligned = align_signals(X, delays)` and pass `aligned` to all measures with
 their delay options omitted. Do not apply the same delays twice.
 
