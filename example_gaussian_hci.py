@@ -1,22 +1,19 @@
 """Compare ISIT 2027 Gaussian HCI and co-information with theory.
 
 Run: python example_gaussian_hci.py
-Theorem 2 uses the sample correlations of three scalar sources and
-returns HCI in bits. Only CI uses IDTxl/JIDT (Java) and converts nats
-to bits. Plotting requires Matplotlib.
+Requires NumPy and Matplotlib. Both Gaussian estimates use the sample
+correlations of three scalar sources and are reported in bits.
 """
 
 import csv
 import numpy as np
 import matplotlib.pyplot as plt
-from idtxl.estimators_jidt import JidtKraskovMI, JidtKraskovCMI
 from gaussian_vector_hci import gaussian_vector_hci
 
 # Settings
 N = 3000
 RHO_VALUES = [-0.45, -0.3, -0.1, 0.1, 0.3, 0.5, 0.7, 0.9]
 SEED = 42
-KNN = 6  # CI only
 
 
 def gaussian_sources(n, rho, rng):
@@ -55,30 +52,26 @@ def gaussian_theory(rho):
     return hci, ci
 
 
-def estimate_ci_bits(x, mi_estimator, cmi_estimator):
-    """Average all six equivalent orientations to reduce estimator asymmetry."""
-    values = []
-    for i in range(3):
-        for j in range(3):
-            if i == j:
-                continue
-            k = 3 - i - j
-            a = np.ascontiguousarray(x[:, i].reshape(-1, 1))
-            b = np.ascontiguousarray(x[:, j].reshape(-1, 1))
-            c = np.ascontiguousarray(x[:, k].reshape(-1, 1))
-            mi_nats = mi_estimator.estimate(a, b)
-            cmi_nats = cmi_estimator.estimate(a, b, c)
-            values.append((mi_nats - cmi_nats) / np.log(2.0))
-    return float(np.mean(values))
+def estimate_ci_bits(corr):
+    """Signed Gaussian co-information I(X;Y) - I(X;Y|Z) in bits.
+
+    For a 3x3 correlation matrix R, twice CI is log2(det(R)) minus
+    the sum of log2(1 - r_ij**2) over the three unordered pairs.
+    """
+    pairs = corr[np.triu_indices(3, 1)]
+    try:
+        lower = np.linalg.cholesky(corr)
+    except np.linalg.LinAlgError as exc:
+        raise ValueError("Gaussian CI requires a positive definite correlation matrix.") from exc
+    log_det = 2 * np.log(np.diag(lower)).sum()
+    return float((log_det - np.log1p(-pairs**2).sum()) / (2 * np.log(2)))
 
 
 def main():
     rng = np.random.default_rng(SEED)
-    mi_estimator = JidtKraskovMI({"kraskov_k": KNN})
-    cmi_estimator = JidtKraskovCMI({"kraskov_k": KNN})
     estimated, theoretical = [], []
 
-    print("ISIT 2027 Gaussian HCI and IDTxl co-information (bits).")
+    print("ISIT 2027 Gaussian HCI and Gaussian co-information (bits).")
     print("rho   HCI(est) HCI(th)   CI(est)  CI(th)")
     print("-" * 41)
 
@@ -90,7 +83,7 @@ def main():
         # Each row of x.T is one scalar source. Use the empirical
         # correlation matrix without ridge regularization in this example.
         _, hci = gaussian_vector_hci(x.T, method="isit2027", ridge=0.0)
-        ci = estimate_ci_bits(x, mi_estimator, cmi_estimator)
+        ci = estimate_ci_bits(empirical_corr)
         estimated.append((hci, ci))
         theoretical.append(gaussian_theory(rho))
         ht, ct = theoretical[-1]

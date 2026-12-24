@@ -6,9 +6,13 @@ Python implementations of Higher Order Common Information and Co-information.
 
 This Python version is an AI conversion (ChatGPT-6) of the original Matlab implementation made by Jan Østergaard. 
 
-It relies upon the (conditional) mutual information estimator IDXTL: https://pwollstadt.github.io/IDTxl/html/index.html
+Run `python example_gaussian_hci.py` with NumPy and Matplotlib to compare
+ISIT 2027 Gaussian HCI and signed Gaussian co-information with theory.
+The example uses the full sample correlation matrix and writes
+`gaussian_hci_results.csv` and `gaussian_hci_example.png`.
 
-Use the example code for a demonstration of how to use it.
+Only the separate kNN estimator in `hci_v3.py` requires
+[IDTxl](https://pwollstadt.github.io/IDTxl/html/index.html) and Java.
 
 ## Per-signal time delays
 
