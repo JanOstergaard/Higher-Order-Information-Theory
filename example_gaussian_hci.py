@@ -1,28 +1,22 @@
-"""Example: Gaussian HCI and CI.
+"""Compare ISIT 2027 Gaussian HCI and co-information with theory.
 
-Requirements: numpy, scipy, matplotlib, idtxl (+ Java/JIDT), and hci_v3.py.
 Run: python example_gaussian_hci.py
-
-IDTxl/JIDT information estimates are in nats; this example converts to bits.
-Set HCI_OUTPUT_UNIT to 'bits' if your hci_v3 implementation already returns bits.
+Theorem 2 uses the sample correlations of three scalar sources and
+returns HCI in bits. Only CI uses IDTxl/JIDT (Java) and converts nats
+to bits. Plotting requires Matplotlib.
 """
 
 import csv
 import numpy as np
 import matplotlib.pyplot as plt
 from idtxl.estimators_jidt import JidtKraskovMI, JidtKraskovCMI
-from hci_v3 import compute_R2_R3
+from gaussian_vector_hci import gaussian_vector_hci
 
 # Settings
 N = 3000
 RHO_VALUES = [-0.45, -0.3, -0.1, 0.1, 0.3, 0.5, 0.7, 0.9]
 SEED = 42
-KNN = 6
-REPEATS = 40
-MAX_ITR = 20
-THRESHOLD = 0.1
-AGGREGATION = "median"
-HCI_OUTPUT_UNIT = "nats"  # Check hci_v3.py; set to "bits" if appropriate.
+KNN = 6  # CI only
 
 
 def gaussian_sources(n, rho, rng):
@@ -51,7 +45,7 @@ def zscore_columns(x):
 def gaussian_theory(rho):
     """Return theoretical (HCI, CI), in bits.
 
-    HCI: paper Eq. (18); CI: paper Eq. (17).
+    For three equicorrelated sources, Theorem 2 gives rho_star = |rho|^2.
     """
     hci = -0.5 * np.log2(1.0 - rho**4)
     mi = -0.5 * np.log2(1.0 - rho**2)
@@ -84,7 +78,7 @@ def main():
     cmi_estimator = JidtKraskovCMI({"kraskov_k": KNN})
     estimated, theoretical = [], []
 
-    print("All reported information quantities are in bits.")
+    print("ISIT 2027 Gaussian HCI and IDTxl co-information (bits).")
     print("rho   HCI(est) HCI(th)   CI(est)  CI(th)")
     print("-" * 41)
 
@@ -93,18 +87,9 @@ def main():
         empirical_corr = np.corrcoef(x, rowvar=False)
         empirical_rho = np.mean(empirical_corr[np.triu_indices(3, 1)])
         print(f"  requested rho={rho:+.2f}; empirical mean pairwise rho={empirical_rho:+.3f}")
-        r2, r3 = compute_R2_R3(
-            x, target_idx=2, x1_idx=0, x2_idx=1,
-            knn=KNN, repeats=REPEATS, aggregation=AGGREGATION,
-            max_itr=MAX_ITR, threshold=THRESHOLD,
-        )
-        # r2 is returned for reference; r3 is the HCI estimate.
-        hci = float(r3)
-        if HCI_OUTPUT_UNIT == "nats":
-            hci /= np.log(2.0)
-        elif HCI_OUTPUT_UNIT != "bits":
-            raise ValueError("HCI_OUTPUT_UNIT must be 'nats' or 'bits'.")
-
+        # Each row of x.T is one scalar source. Use the empirical
+        # correlation matrix without ridge regularization in this example.
+        _, hci = gaussian_vector_hci(x.T, method="isit2027", ridge=0.0)
         ci = estimate_ci_bits(x, mi_estimator, cmi_estimator)
         estimated.append((hci, ci))
         theoretical.append(gaussian_theory(rho))
@@ -120,7 +105,7 @@ def main():
         ax.plot(RHO_VALUES, estimated[:, j], "o", color=line.get_color(),
                 label=f"{label} (estimated)")
     ax.set(xlabel="Pairwise correlation coefficient rho", ylabel="Information (bits)",
-           title="Equicorrelated Gaussian sources")
+           title="ISIT 2027 HCI and co-information for three Gaussian sources")
     ax.grid(alpha=0.3)
     ax.legend(ncol=2)
     fig.tight_layout()
