@@ -1,4 +1,4 @@
-"""Compare original and ISIT 2027 Gaussian HCI for three and four sources.
+"""Compare original and ISIT 2027 Gaussian HCI across correlations and source counts.
 
 Run: python example_gaussian_hci.py
 Requires NumPy and Matplotlib. All information values are in bits.
@@ -55,6 +55,26 @@ def estimate_ci_bits(corr):
     return float(ci)
 
 
+def plot_hci_vs_n():
+    """Plot the two population formulas at fixed rho, in bits on a log scale."""
+    rho = 0.5
+    counts = range(2, 9)
+    original, revised, _ = zip(*(gaussian_theory(rho, n) for n in counts))
+    fig, ax = plt.subplots(figsize=(8, 5), constrained_layout=True)
+    ax.semilogy(counts, original, "o-", color="#b64c18", label="Original HCI",
+                lw=2, ms=8, markerfacecolor="white", markeredgewidth=1.6)
+    ax.semilogy(counts, revised, "x--", color="#15599b", label="ISIT 2027 HCI",
+                lw=2, ms=6, markeredgewidth=1.8)
+    ax.set(title=f"Equicorrelated Gaussian sources (ρ = {rho})",
+           xlabel="Number of sources n", ylabel="HCI (bits, log scale)",
+           xticks=list(counts), ylim=(1e-40, 1))
+    ax.set_yticks([10.0**k for k in range(-40, 1, 5)])
+    ax.grid(axis="y", alpha=0.25)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(loc="lower left", frameon=False)
+    fig.savefig("gaussian_hci_vs_n.png", dpi=180)
+
+
 def main():
     rng = np.random.default_rng(SEED)
     rows = []
@@ -109,6 +129,8 @@ def main():
         writer.writerow(columns)
         writer.writerows(rows)
     print("Saved gaussian_hci_results.csv and gaussian_hci_example.png")
+    plot_hci_vs_n()
+    print("Saved gaussian_hci_vs_n.png")
     plt.show()
 
 

@@ -22,6 +22,13 @@ The script writes `gaussian_hci_example.png` and `gaussian_hci_results.csv`.
 The CSV includes the source count, separate estimates and theoretical
 values for each method, and their differences (ISIT 2027 minus original).
 
+The example also saves `gaussian_hci_vs_n.png`. At fixed ρ = 0.5, the two
+population formulas agree for n = 2 and 3. From n = 4 onward, the
+original HCI decays doubly exponentially while ISIT 2027 HCI decays
+exponentially. The vertical axis is logarithmic.
+
+![Gaussian HCI for two through eight sources at fixed correlation](gaussian_hci_vs_n.png)
+
 Only the separate kNN estimator in `hci_v3.py` requires
 [IDTxl](https://pwollstadt.github.io/IDTxl/html/index.html) and Java.
 
