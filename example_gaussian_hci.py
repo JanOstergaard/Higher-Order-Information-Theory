@@ -1,118 +1,114 @@
-"""Compare ISIT 2027 Gaussian HCI and co-information with theory.
+"""Compare original and ISIT 2027 Gaussian HCI for three and four sources.
 
 Run: python example_gaussian_hci.py
-Requires NumPy and Matplotlib. Both Gaussian estimates use the sample
-correlations of three scalar sources and are reported in bits.
+Requires NumPy and Matplotlib. All information values are in bits.
 """
 
 import csv
-import numpy as np
+from itertools import combinations
+from math import comb
+
 import matplotlib.pyplot as plt
+import numpy as np
+
 from gaussian_vector_hci import gaussian_vector_hci
 
-# Settings
-N = 3000
+N = 3000  # samples per setting
 RHO_VALUES = [-0.45, -0.3, -0.1, 0.1, 0.3, 0.5, 0.7, 0.9]
 SEED = 42
 
 
-def gaussian_sources(n, rho, rng):
-    """Generate n samples of three unit-variance equicorrelated Gaussians.
-
-    The covariance has off-diagonal entries rho. It is positive definite
-    for -1/2 < rho < 1; we exclude singular endpoints for MI estimation.
-    """
-    if not -0.5 < rho < 1.0:
-        raise ValueError("For three nonsingular equicorrelated sources, -0.5 < rho < 1.")
-    covariance = np.full((3, 3), rho, dtype=float)
+def gaussian_sources(samples, rho, rng, n=3):
+    """Draw samples from an equicorrelated n-dimensional Gaussian."""
+    if not -1 / (n - 1) < rho < 1:
+        raise ValueError("Equicorrelation requires -1/(n-1) < rho < 1.")
+    covariance = np.full((n, n), rho, dtype=float)
     np.fill_diagonal(covariance, 1.0)
     eigenvalues, eigenvectors = np.linalg.eigh(covariance)
     transform = eigenvectors @ np.diag(np.sqrt(eigenvalues))
-    independent = rng.standard_normal((n, 3))
-    return independent @ transform.T
+    return rng.standard_normal((samples, n)) @ transform.T
 
 
-def zscore_columns(x):
-    scale = x.std(axis=0, keepdims=True)
-    if np.any(scale == 0):
-        raise ValueError("Cannot standardize a constant source.")
-    return (x - x.mean(axis=0, keepdims=True)) / scale
-
-
-def gaussian_theory(rho):
-    """Return theoretical (HCI, CI), in bits.
-
-    For three equicorrelated sources, Theorem 2 gives rho_star = |rho|^2.
-    """
-    hci = -0.5 * np.log2(1.0 - rho**4)
-    mi = -0.5 * np.log2(1.0 - rho**2)
-    partial_corr = rho / (1.0 + rho)
-    cmi = -0.5 * np.log2(1.0 - partial_corr**2)
-    ci = mi - cmi
-    return hci, ci
+def gaussian_theory(rho, n):
+    """Return original HCI, ISIT 2027 HCI and signed CI for scalar or array rho."""
+    # The original bottleneck doubles the exponent at each additional source.
+    # The ISIT path has n-1 transitions, each contributing one factor of rho.
+    original = -0.5 * np.log1p(-rho**(2**(n-1))) / np.log(2)
+    revised = -0.5 * np.log1p(-rho**(2*(n-1))) / np.log(2)
+    # Every k-source principal submatrix has the same two eigenvalues.
+    ci = 0.0
+    for k in range(2, n+1):
+        log_det = (k-1)*np.log1p(-rho) + np.log1p((k-1)*rho)
+        ci += (-1)**(k+1) * comb(n, k) * log_det / (2*np.log(2))
+    return original, revised, ci
 
 
 def estimate_ci_bits(corr):
-    """Signed Gaussian co-information I(X;Y) - I(X;Y|Z) in bits.
-
-    For a 3x3 correlation matrix R, twice CI is log2(det(R)) minus
-    the sum of log2(1 - r_ij**2) over the three unordered pairs.
-    """
-    pairs = corr[np.triu_indices(3, 1)]
-    try:
-        lower = np.linalg.cholesky(corr)
-    except np.linalg.LinAlgError as exc:
-        raise ValueError("Gaussian CI requires a positive definite correlation matrix.") from exc
-    log_det = 2 * np.log(np.diag(lower)).sum()
-    return float((log_det - np.log1p(-pairs**2).sum()) / (2 * np.log(2)))
+    """Signed co-information from the alternating sum of Gaussian entropies."""
+    # Constants cancel, and singletons have unit variance.
+    n = len(corr)
+    ci = 0.0
+    for k in range(2, n+1):
+        for subset in combinations(range(n), k):
+            lower = np.linalg.cholesky(corr[np.ix_(subset, subset)])
+            ci += (-1)**(k+1) * np.log2(np.diag(lower)).sum()
+    return float(ci)
 
 
 def main():
     rng = np.random.default_rng(SEED)
-    estimated, theoretical = [], []
+    rows = []
+    fig, axes = plt.subplots(2, 2, figsize=(11, 7), sharex="col",
+                             constrained_layout=True)
+    fig.suptitle("Gaussian sources  •  Theory (lines) and sample estimates (markers)")
+    print("All values in bits. Each pair of estimates uses the same samples.")
+    print(" n    rho    Original    ISIT 2027    Difference       CI")
+    for col, n in enumerate((3, 4)):
+        # In particular, rho=-0.45 is valid for three sources only.
+        rhos = [r for r in RHO_VALUES if -1/(n-1) < r < 1]
+        estimates = []
+        for rho in rhos:
+            x = gaussian_sources(N, rho, rng, n)
+            x = (x - x.mean(axis=0)) / x.std(axis=0)
+            _, original = gaussian_vector_hci(x.T, method="original", ridge=0.0)
+            _, revised = gaussian_vector_hci(x.T, method="isit2027", ridge=0.0)
+            ci = estimate_ci_bits(np.corrcoef(x, rowvar=False))
+            estimates.append((original, revised, ci))
+            old_th, new_th, ci_th = gaussian_theory(rho, n)
+            rows.append((n, rho, original, revised, revised-original, ci,
+                         old_th, new_th, new_th-old_th, ci_th))
+            print(f"{n:2d}  {rho:+.2f}  {original:10.6f}  {revised:11.6f}"
+                  f"  {revised-original:+12.6f}  {ci:9.6f}")
 
-    print("ISIT 2027 Gaussian HCI and Gaussian co-information (bits).")
-    print("rho   HCI(est) HCI(th)   CI(est)  CI(th)")
-    print("-" * 41)
+        grid = np.linspace(min(rhos), max(rhos), 401)
+        theory = gaussian_theory(grid, n)
+        hci_ax, ci_ax = axes[:, col]
+        hci_ax.set_title(f"{n} sources")
+        hci_ax.set_ylabel("HCI (bits)")
+        ci_ax.set_ylabel("Signed CI (bits)")
+        ci_ax.set_xlabel("Pairwise correlation ρ")
+        for ax in (hci_ax, ci_ax):
+            ax.grid(alpha=0.2)
+            ax.spines[["top", "right"]].set_visible(False)
+        for j, (ax, label, color, line, marker) in enumerate([
+            (hci_ax, "Original", "#b64c18", "-", "o"),
+            (hci_ax, "ISIT 2027", "#15599b", "--", "x"),
+            (ci_ax, "Co-information", "#087865", "-", "o"),
+        ]):
+            ax.plot(grid, theory[j], line, color=color, label=label, lw=2)
+            ax.plot(rhos, np.asarray(estimates)[:, j], marker, color=color,
+                    markerfacecolor="none", markersize=7, markeredgewidth=1.5)
+        hci_ax.legend(loc="upper left", frameon=False)
 
-    for rho in RHO_VALUES:
-        x = zscore_columns(gaussian_sources(N, rho, rng))
-        empirical_corr = np.corrcoef(x, rowvar=False)
-        empirical_rho = np.mean(empirical_corr[np.triu_indices(3, 1)])
-        print(f"  requested rho={rho:+.2f}; empirical mean pairwise rho={empirical_rho:+.3f}")
-        # Each row of x.T is one scalar source. Use the empirical
-        # correlation matrix without ridge regularization in this example.
-        _, hci = gaussian_vector_hci(x.T, method="isit2027", ridge=0.0)
-        ci = estimate_ci_bits(empirical_corr)
-        estimated.append((hci, ci))
-        theoretical.append(gaussian_theory(rho))
-        ht, ct = theoretical[-1]
-        print(f"{rho:+.2f}  {hci:8.4f} {ht:7.4f}  {ci:8.4f} {ct:7.4f}")
-
-    estimated = np.asarray(estimated)
-    theoretical = np.asarray(theoretical)
-    fig, ax = plt.subplots(figsize=(8, 5))
-    labels = ["HCI", "CI"]
-    for j, label in enumerate(labels):
-        line, = ax.plot(RHO_VALUES, theoretical[:, j], "-", label=f"{label} (theory)")
-        ax.plot(RHO_VALUES, estimated[:, j], "o", color=line.get_color(),
-                label=f"{label} (estimated)")
-    ax.set(xlabel="Pairwise correlation coefficient rho", ylabel="Information (bits)",
-           title="ISIT 2027 HCI and co-information for three Gaussian sources")
-    ax.grid(alpha=0.3)
-    ax.legend(ncol=2)
-    fig.tight_layout()
     fig.savefig("gaussian_hci_example.png", dpi=180)
-
-    # Save values for further analysis or plotting.
-    columns = ["rho", "hci_est", "ci_est", "hci_theory", "ci_theory"]
+    columns = ["n", "rho", "original_est", "isit2027_est", "difference_est",
+               "ci_est", "original_theory", "isit2027_theory", "difference_theory",
+               "ci_theory"]
     with open("gaussian_hci_results.csv", "w", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(columns)
-        for rho, est, th in zip(RHO_VALUES, estimated, theoretical):
-            writer.writerow([rho, *est, *th])
-    print("Saved gaussian_hci_results.csv")
-    print("\nSaved gaussian_hci_example.png")
+        writer.writerows(rows)
+    print("Saved gaussian_hci_results.csv and gaussian_hci_example.png")
     plt.show()
 
 

@@ -7,9 +7,20 @@ Python implementations of Higher Order Common Information and Co-information.
 This Python version is an AI conversion (ChatGPT-6) of the original Matlab implementation made by Jan Østergaard. 
 
 Run `python example_gaussian_hci.py` with NumPy and Matplotlib to compare
-ISIT 2027 Gaussian HCI and signed Gaussian co-information with theory.
-The example uses the full sample correlation matrix and writes
-`gaussian_hci_results.csv` and `gaussian_hci_example.png`.
+original and ISIT 2027 Gaussian HCI on the same samples for three and four
+sources. The lower panels show signed Gaussian co-information.
+
+![Original and ISIT 2027 Gaussian HCI and signed CI](gaussian_hci_example.png)
+
+For three equicorrelated sources both theoretical curves coincide. Sample
+estimates can differ because empirical correlations are unequal. For four
+sources at rho = 0.5 the original and revised values are 0.002823 and
+0.011360 bits, respectively. The example skips rho = -0.45 for four
+sources because positive definiteness requires rho > -1/3.
+
+The script writes `gaussian_hci_example.png` and `gaussian_hci_results.csv`.
+The CSV includes the source count, separate estimates and theoretical
+values for each method, and their differences (ISIT 2027 minus original).
 
 Only the separate kNN estimator in `hci_v3.py` requires
 [IDTxl](https://pwollstadt.github.io/IDTxl/html/index.html) and Java.
